@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arbetstimmar</title>
+<meta name="claude:search" content="Tidlogg för serviceelektriker och andra hantverkare. Tryck när du kommer till och lämnar ett jobb, lägg till glömda besök, markera det som är rapporterat och kopiera listan. Tidrapport.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;800&display=swap">
+<style>
+:root{box-sizing:border-box;--bg:#eef1f3;--card:#fff;--ink:#17212b;--mute:#566573;--line:#cfd6dc;--go:#ffcc00;--goink:#17212b;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#12181e;--card:#1c252e;--ink:#eef2f5;--mute:#9fadba;--line:#344250}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#12181e;--card:#1c252e;--ink:#eef2f5;--mute:#9fadba;--line:#344250}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
+main{max-width:32rem;margin:auto;padding:1rem}h1{font-size:1.4rem}h2{font-size:1rem;margin:1.5rem 0 .5rem}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.7rem}
+input{width:100%;min-width:0;margin-bottom:.5rem}
+h1{font-weight:800;border-bottom:6px solid var(--go);padding-bottom:.4rem}
+#main{display:block;width:13rem;height:13rem;margin:1.5rem auto .5rem;border-radius:50%;background:var(--go);color:var(--goink);border:10px solid var(--ink);font-size:1.6rem;font-weight:800;cursor:pointer}
+#main:active{transform:scale(.96)}#main.on{background:#17212b;color:#ffcc00;border-color:#ffcc00}
+#clock{text-align:center;font-size:2.5rem;font-weight:800;font-variant-numeric:tabular-nums}#status{text-align:center}
+button{font-weight:600}#copy,#add{width:100%}#copy{background:var(--ink);color:var(--bg);padding:1rem}
+summary{cursor:pointer;padding:.6rem 0;font-weight:600}
+.row{display:flex;gap:.5rem}.item{background:var(--card);border-left:6px solid var(--go);border-radius:8px;padding:.8rem;margin-bottom:.5rem}
+.item.done{border-color:var(--line);color:var(--mute)}.item div{margin-bottom:.4rem}.item button{padding:.3rem .6rem;font-size:.9rem}
+textarea{width:100%;height:8rem}p{color:var(--mute)}
+/* formal theme */
+:root{--go:#1f4e79;--goink:#fff}
+h1{border-bottom:2px solid var(--go);font-weight:600}
+#main{width:100%;height:auto;border:0;border-radius:6px;font-size:1.2rem;font-weight:600;padding:1.1rem;margin:.5rem 0}
+#main.on{background:#8a2c2c;color:#fff}
+#clock{font-weight:600;font-size:2rem}
+.item{border:1px solid var(--line);border-left:4px solid var(--go);border-radius:4px}
+select{font:inherit;width:100%;padding:.7rem;margin-bottom:.5rem;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px}
+</style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="logo-192.png">
+<meta name="theme-color" content="#1f4e79"></head><body><main>
+<h1>Arbetstimmar</h1>
+<select id="who" aria-label="Profil"><option>Lowe Hellkvist</option><option>Fredrik Hammarstedt</option></select>
+<input id="job" placeholder="Kund, adress eller ordernummer" aria-label="Jobb">
+<button id="main"></button>
+<div id="clock"></div>
+<p id="status" aria-live="polite"></p>
+<details><summary>Lägg till ett glömt besök</summary>
+<p>Använder jobbnamnet ovan.</p>
+<div class="row"><input type="datetime-local" id="from" aria-label="Ankomst"><input type="datetime-local" id="to" aria-label="Avfärd"></div>
+<button id="add">Lägg till besök</button></details>
+<h2 id="left"></h2><div id="list"></div>
+<button id="copy">Kopiera orapporterade timmar</button>
+<textarea id="out" hidden aria-label="Timmar att kopiera"></textarea>
+</main>
+<script>
+let d,who='Lowe Hellkvist';
+try{who=localStorage.getItem('who')||who}catch(e){}
+function load(){d={visits:[],now:null};try{d=JSON.parse(localStorage.getItem('jobhours:'+who))||d}catch(e){}}
+load();
+const $=i=>document.getElementById(i);
+const save=()=>{try{localStorage.setItem('jobhours:'+who,JSON.stringify(d))}catch(e){$('status').textContent='Kunde inte spara på den här telefonen.'}};
+const time=t=>new Date(t).toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'});
+const day=t=>new Date(t).toLocaleDateString('sv-SE',{weekday:'short',day:'numeric',month:'short'});
+const hrs=v=>((v.to-v.from)/36e5).toFixed(2);
+const sv=n=>n.replace('.',',');
+const line=v=>`${day(v.from)}, ${time(v.from)}–${time(v.to)}, ${sv(hrs(v))} h, ${v.job}`;
+const name=()=>$('job').value.trim()||'Inget jobbnamn';
+function draw(){
+ $('main').textContent=d.now?'Jag går nu':'Jag är på plats';
+ $('status').textContent=d.now?`På ${d.now.job} sedan ${day(d.now.from)} ${time(d.now.from)}`:'Inte på något jobb.';
+ $('main').classList.toggle('on',!!d.now);tick();
+ const open=d.visits.filter(v=>!v.done);
+ $('left').textContent=`Inte inlagt i Entré: ${sv(open.reduce((s,v)=>s+Number(hrs(v)),0).toFixed(2))} h`;
+ $('list').replaceChildren(...d.visits.sort((a,b)=>b.from-a.from).map(v=>{
+  const el=document.createElement('div');el.className='item'+(v.done?' done':'');
+  const t=document.createElement('div');t.textContent=line(v);
+  const a=document.createElement('button');a.textContent=v.done?'Rapporterad ✓':'Markera som rapporterad';
+  a.onclick=()=>{v.done=!v.done;save();draw()};
+  const x=document.createElement('button');x.textContent='Ta bort';
+  x.onclick=()=>{if(x.textContent==='Ta bort'){x.textContent='Tryck igen för att ta bort';return}d.visits.splice(d.visits.indexOf(v),1);save();draw()};
+  el.append(t,a,' ',x);return el}));
+ if(!d.visits.length)$('list').textContent='Inga besök än. Tryck på ”Jag är på plats” vid nästa jobb.';
+}
+function tick(){
+ if(!d.now){$('clock').textContent='';return}
+ const s=Math.floor((Date.now()-d.now.from)/1000);
+ $('clock').textContent=[s/3600,s/60%60,s%60].map(n=>String(Math.floor(n)).padStart(2,'0')).join(':');
+}
+setInterval(tick,1000);
+$('main').onclick=()=>{
+ if(d.now){d.visits.push({...d.now,to:Date.now()});d.now=null;$('job').value=''}
+ else d.now={job:name(),from:Date.now()};
+ draw();save()};
+$('add').onclick=()=>{
+ const from=new Date($('from').value).getTime(),to=new Date($('to').value).getTime();
+ if(!(to>from)){$('status').textContent='Fyll i båda tiderna. Avfärden måste vara efter ankomsten.';return}
+ d.visits.push({job:name(),from,to});$('job').value=$('from').value=$('to').value='';draw();save()};
+$('copy').onclick=async()=>{
+ const s=d.visits.filter(v=>!v.done).map(line).reverse().join('\n');
+ if(!s){$('status').textContent='Inget kvar att kopiera.';return}
+ try{await navigator.clipboard.writeText(who+'\n'+s);$('copy').textContent='Kopierat'}
+ catch(e){$('out').hidden=false;$('out').value=who+'\n'+s;$('out').select()}};
+$('who').value=who;
+$('who').onchange=()=>{who=$('who').value;try{localStorage.setItem('who',who)}catch(e){}load();$('job').value='';$('out').hidden=true;$('copy').textContent='Kopiera orapporterade timmar';draw()};
+draw();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
